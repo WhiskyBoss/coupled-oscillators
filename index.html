@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>耦合振盪器 — 簡正模與單擺波</title>
+<style>
+:root{--bg:#0e1410;--card:#17231b;--ink:#e9f2ea;--mut:#a3b8a8;--acc:#8fe388;--line:#2c4232}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header,main,footer{max-width:1020px;margin:auto;padding:14px 16px}
+h1{font-size:1.45rem;margin:.2em 0}.sub{color:var(--mut);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+canvas{width:100%;height:auto;display:block;background:#0a120c;border-radius:10px;touch-action:none}
+label{display:block;font-size:.9rem;margin:.55em 0 .15em}input[type=range]{width:100%}
+select{background:#0a120c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.4em;font-size:.95rem}
+button{background:#24402c;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:.5em .9em;margin:.2em .15em;cursor:pointer;font-size:.95rem}
+button:hover,button.on{background:var(--acc);color:#0d2008;font-weight:700}
+.grid{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:760px){.grid{grid-template-columns:3fr 2fr}}
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
+.read div{background:#0a120c;border:1px solid var(--line);border-radius:9px;padding:8px;font-size:.88rem}
+.read b{display:block;font-size:1.02rem;color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:.9rem}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:right}
+td:first-child,th:first-child{text-align:left}tr.sel td{color:var(--acc);font-weight:700}
+footer{color:var(--mut);font-size:.85rem}code{color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+<h1>🎐 耦合振盪器 — 簡正模與單擺波</h1>
+<p class="sub">(a) 一串彈簧耦合的質量塊：任意運動都是<strong>簡正模</strong>的疊加；(b) 一排長度略有不同的單擺，週期差異讓圖案不斷演化、最後重新同步（單擺波）。</p>
+</header>
+<main>
+<div>
+<button id="tabChain" type="button" class="on">（a）耦合質量鏈</button>
+<button id="tabPend" type="button">（b）單擺波</button>
+<button id="btnPlay" type="button">⏸ 暫停</button>
+</div>
+
+<section id="panelChain">
+<div class="grid">
+<section class="card" aria-label="質量鏈動畫">
+<canvas id="cvChain" width="680" height="360" aria-label="耦合質量鏈動畫畫布"></canvas>
+<p class="sub">點按畫布可把最接近的質量塊拉開後放開（任意初始位移，會自動分解到各簡正模）。</p>
+<div>
+<button id="btnExcite" type="button">激發所選簡正模</button>
+<button id="btnPluck" type="button">撥動中間一顆</button>
+<button id="btnRandom" type="button">隨機初始位移</button>
+<button id="btnZero" type="button">歸零</button>
+</div>
+</section>
+<section class="card" aria-label="質量鏈控制">
+<label for="rngN">質量數 N = <output id="outN">9</output></label>
+<input id="rngN" type="range" min="2" max="24" step="1" value="9">
+<label for="rngK">耦合彈簧常數 k = <output id="outK">20</output> N/m（m = 1 kg）</label>
+<input id="rngK" type="range" min="2" max="80" step="1" value="20">
+<label for="selEnds">邊界條件</label>
+<select id="selEnds">
+<option value="fixed" selected>兩端固定（牆—彈簧—…—彈簧—牆）</option>
+<option value="free">兩端自由（只有質量間的彈簧）</option>
+</select>
+<label for="rngMode">簡正模編號 j = <output id="outMode">1</output></label>
+<input id="rngMode" type="range" min="1" max="9" step="1" value="1">
+<label for="rngDamp">阻尼係數 γ = <output id="outDamp">0.00</output> 1/s（加速度 −γv）</label>
+<input id="rngDamp" type="range" min="0" max="0.6" step="0.02" value="0">
+<div class="read">
+<div>所選模頻率 f<b id="stFreq">—</b></div>
+<div>所選模週期 T<b id="stPeriod">—</b></div>
+<div>總能量 E<b id="stEnergy">—</b></div>
+<div>時間 t<b id="stT">0.0 s</b></div>
+</div>
+</section>
+</div>
+<section class="card" aria-label="簡正模頻率與能量分布">
+<h2>各簡正模頻率與目前能量占比</h2>
+<div id="modeTable"></div>
+<p class="sub">固定端：<code>ωⱼ = 2√(k/m)·sin(jπ/(2(N+1)))</code>，模形 <code>sin(jπn/(N+1))</code>。
+自由端：<code>ωⱼ = 2√(k/m)·sin((j−1)π/(2N))</code>，模形 <code>cos((j−1)π(n−½)/N)</code>（j=1 為整體平移零模）。</p>
+</section>
+</section>
+
+<section id="panelPend" hidden>
+<div class="grid">
+<section class="card" aria-label="單擺波動畫">
+<canvas id="cvPend" width="680" height="420" aria-label="單擺波動畫畫布"></canvas>
+<p class="sub">每顆單擺在一個「再同步週期」內完成整數次擺動，次數逐顆遞增；圖案會經歷波浪、雙股、混沌感的階段，最後全部重新同相。</p>
+<button id="btnPendReset" type="button">↺ 重新同步釋放</button>
+</section>
+<section class="card" aria-label="單擺波控制">
+<label for="rngPendN">單擺數量 = <output id="outPendN">15</output></label>
+<input id="rngPendN" type="range" min="5" max="25" step="1" value="15">
+<label for="rngCycle">再同步週期 = <output id="outCycle">30</output> s</label>
+<input id="rngCycle" type="range" min="15" max="60" step="5" value="30">
+<label for="rngBase">最慢單擺每週期擺動次數 = <output id="outBase">20</output></label>
+<input id="rngBase" type="range" min="10" max="40" step="1" value="20">
+<label for="rngAmp">釋放角度 = <output id="outAmp">18</output>°</label>
+<input id="rngAmp" type="range" min="5" max="35" step="1" value="18">
+<div class="read">
+<div>最長擺長<b id="stLmax">—</b></div>
+<div>最短擺長<b id="stLmin">—</b></div>
+<div>時間 t<b id="stPendT">0.0 s</b></div>
+<div>距再同步<b id="stSync">—</b></div>
+</div>
+<p class="sub">擺長由週期公式反推：<code>T=2π√(L/g)</code>，g = 9.81 m/s²。第 i 顆（i=0…）在再同步週期 τ 內擺動 (base+i) 次，故 <code>Lᵢ = g·(τ/(2π(base+i)))²</code>。</p>
+</section>
+</div>
+</section>
+
+<section class="card">
+<h2>物理說明</h2>
+<p>質量鏈以 RK4 積分牛頓方程（線性彈簧、位移沿鏈方向的一維模型）。因為系統線性，任意初始位移可分解為簡正模的疊加，每個模以自己的頻率獨立振盪、能量不互相轉移（無阻尼時）。單擺部分使用<strong>小角度近似</strong> <code>θ(t)=θ₀cos(2πt/T)</code> 與 <code>T=2π√(L/g)</code>；角度較大時真實週期會略長、再同步會不完美。</p>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為教育用途的物理模擬。質量鏈假設理想線性彈簧、點質量、一維運動；單擺使用小角度近似（θ₀ 不大時才準確），忽略空氣阻力、擺錘大小與支點摩擦。數值積分有微小誤差。不適用於工程設計。</p>
+</footer>
+<script>
+"use strict";
+var G=9.81;
+/* ---------- pure physics: chain ---------- */
+function modeFrequency(N,j,k,m,ends){ // angular freq rad/s, j=1..N
+  if(ends==="free")return 2*Math.sqrt(k/m)*Math.abs(Math.sin((j-1)*Math.PI/(2*N)));
+  return 2*Math.sqrt(k/m)*Math.sin(j*Math.PI/(2*(N+1)));
+}
+function modeShape(N,j,ends){ // length-N array, max |.| normalised to 1
+  var s=[],n;
+  for(n=1;n<=N;n++){
+    s.push(ends==="free"?Math.cos((j-1)*Math.PI*(n-0.5)/N)
+                        :Math.sin(j*Math.PI*n/(N+1)));
+  }
+  var mx=Math.max.apply(null,s.map(Math.abs))||1;
+  return s.map(function(v){return v/mx;});
+}
+function allModes(N,k,m,ends){
+  var out=[];
+  for(var j=1;j<=N;j++)out.push({j:j,omega:modeFrequency(N,j,k,m,ends),
+    f:modeFrequency(N,j,k,m,ends)/(2*Math.PI),shape:modeShape(N,j,ends)});
+  return out;
+}
+/* orthonormal basis vectors (unit norm) for decomposition */
+function modeBasis(N,j,ends){
+  var s=modeShape(N,j,ends);
+  var norm=Math.hypot.apply(null,s)||1;
+  return s.map(function(v){return v/norm;});
+}
+function decompose(x,ends){ // coefficients c_j = e_j . x
+  var N=x.length,out=[];
+  for(var j=1;j<=N;j++){
+    var e=modeBasis(N,j,ends),c=0;
+    for(var i=0;i<N;i++)c+=e[i]*x[i];
+    out.push(c);
+  }
+  return out;
+}
+function reconstruct(coeffs,ends){
+  var N=coeffs.length,x=new Array(N).fill(0);
+  for(var j=1;j<=N;j++){
+    var e=modeBasis(N,j,ends);
+    for(var i=0;i<N;i++)x[i]+=coeffs[j-1]*e[i];
+  }
+  return x;
+}
+/* modal energies: 1/2 m (v_j^2 + omega_j^2 x_j^2) in orthonormal coords */
+function modalEnergies(x,v,k,m,ends){
+  var cx=decompose(x,ends),cv=decompose(v,ends),N=x.length,out=[];
+  for(var j=1;j<=N;j++){
+    var om=modeFrequency(N,j,k,m,ends);
+    out.push(0.5*m*(cv[j-1]*cv[j-1]+om*om*cx[j-1]*cx[j-1]));
+  }
+  return out;
+}
+function chainAccel(x,v,k,m,ends,gamma){
+  var N=x.length,a=new Array(N);
+  for(var i=0;i<N;i++){
+    var left=(i>0)?x[i-1]:(ends==="fixed"?0:x[i]);       // free end: no spring force
+    var right=(i<N-1)?x[i+1]:(ends==="fixed"?0:x[i]);
+    a[i]=(k/m)*(left-2*x[i]+right)-gamma*v[i];
+  }
+  return a;
+}
+function stepChain(s,params,dt){ // RK4, s={x,v,t}
+  function deriv(x,v){return {dx:v.slice(),dv:chainAccel(x,v,params.k,params.m,params.ends,params.gamma)};}
+  function add(x,v,d,h){return {x:x.map(function(val,i){return val+h*d.dx[i];}),
+                                v:v.map(function(val,i){return val+h*d.dv[i];})};}
+  var k1=deriv(s.x,s.v),s2=add(s.x,s.v,k1,dt/2),k2=deriv(s2.x,s2.v),
+      s3=add(s.x,s.v,k2,dt/2),k3=deriv(s3.x,s3.v),
+      s4=add(s.x,s.v,k3,dt),k4=deriv(s4.x,s4.v);
+  return {t:(s.t||0)+dt,
+    x:s.x.map(function(val,i){return val+dt/6*(k1.dx[i]+2*k2.dx[i]+2*k3.dx[i]+k4.dx[i]);}),
+    v:s.v.map(function(val,i){return val+dt/6*(k1.dv[i]+2*k2.dv[i]+2*k3.dv[i]+k4.dv[i]);})};
+}
+function chainEnergy(x,v,k,m,ends){
+  var N=x.length,E=0,i;
+  for(i=0;i<N;i++)E+=0.5*m*v[i]*v[i];
+  for(i=0;i<N-1;i++){var d=x[i+1]-x[i];E+=0.5*k*d*d;}
+  if(ends==="fixed")E+=0.5*k*x[0]*x[0]+0.5*k*x[N-1]*x[N-1];
+  return E;
+}
+function exciteMode(N,j,amp,ends){
+  var shape=modeShape(N,j,ends);
+  return {x:shape.map(function(v){return v*amp;}),v:new Array(N).fill(0),t:0};
+}
+/* ---------- pure physics: pendulum wave ---------- */
+function pendulumPeriod(L,g){return 2*Math.PI*Math.sqrt(L/(g||G));}
+function pendulumLength(T,g){var w=2*Math.PI/T;return (g||G)/(w*w);}
+function pendulumWaveParams(count,cycle,base){
+  var out=[];
+  for(var i=0;i<count;i++){
+    var cycles=base+i,T=cycle/cycles;
+    out.push({i:i,cycles:cycles,T:T,L:pendulumLength(T),f:1/T});
+  }
+  return out;
+}
+function pendulumAngle(theta0,L,t,g){ // small-angle
+  return theta0*Math.cos(2*Math.PI*t/pendulumPeriod(L,g));
+}
+
+/* ---------- UI state ---------- */
+var AMP=0.55;
+var state={tab:"chain",playing:true,
+  chain:{N:9,k:20,m:1,ends:"fixed",mode:1,gamma:0,sim:exciteMode(9,1,AMP,"fixed")},
+  pend:{count:15,cycle:30,base:20,ampDeg:18,t:0}};
+function chainParams(){var c=state.chain;
+  return {k:c.k,m:c.m,ends:c.ends,gamma:c.gamma};}
+function resetChain(kind){
+  var c=state.chain;
+  if(kind==="mode")c.sim=exciteMode(c.N,c.mode,AMP,c.ends);
+  else if(kind==="pluck"){
+    var x=new Array(c.N).fill(0);x[Math.floor(c.N/2)]=AMP;
+    c.sim={x:x,v:new Array(c.N).fill(0),t:0};
+  }else if(kind==="random"){
+    c.sim={x:Array.from({length:c.N},function(){return (Math.random()*2-1)*AMP*0.8;}),
+           v:new Array(c.N).fill(0),t:0};
+  }else c.sim={x:new Array(c.N).fill(0),v:new Array(c.N).fill(0),t:0};
+  updateChainReadouts();drawChain();
+}
+function advanceChain(seconds){
+  var dt=0.002,n=Math.max(1,Math.round(seconds/dt)),p=chainParams();
+  for(var i=0;i<n;i++)state.chain.sim=stepChain(state.chain.sim,p,dt);
+}
+
+/* ---------- rendering ---------- */
+var cvChain=document.getElementById("cvChain"),cvPend=document.getElementById("cvPend");
+var ctxC=cvChain&&cvChain.getContext?cvChain.getContext("2d"):null;
+var ctxP=cvPend&&cvPend.getContext?cvPend.getContext("2d"):null;
+function spring(ctx,x1,y1,x2,y2){
+  var coils=7,dx=(x2-x1),dy=(y2-y1),len=Math.hypot(dx,dy)||1;
+  var nx=-dy/len,ny=dx/len,amp=7;
+  ctx.beginPath();ctx.moveTo(x1,y1);
+  for(var i=1;i<coils*2;i++){
+    var f=i/(coils*2),off=(i%2?amp:-amp)*(f>0.08&&f<0.92?1:0.2);
+    ctx.lineTo(x1+dx*f+nx*off,y1+dy*f+ny*off);
+  }
+  ctx.lineTo(x2,y2);ctx.stroke();
+}
+function chainLayout(){
+  var c=state.chain,W=cvChain.width,H=cvChain.height;
+  var margin=46,span=W-2*margin,step=span/(c.N+1),y=H*0.52,scale=step*0.85;
+  var eq=[],pos=[];
+  for(var i=0;i<c.N;i++){
+    var ex=margin+step*(i+1);eq.push(ex);
+    pos.push([ex+c.sim.x[i]*scale,y]);
+  }
+  return {W:W,H:H,margin:margin,y:y,eq:eq,pos:pos,scale:scale,step:step};
+}
+function drawChain(){
+  if(!ctxC)return;
+  var c=state.chain,L=chainLayout(),ctx=ctxC;
+  ctx.clearRect(0,0,L.W,L.H);
+  ctx.strokeStyle="#2c4232";ctx.setLineDash([4,5]);ctx.beginPath();
+  ctx.moveTo(L.margin-14,L.y);ctx.lineTo(L.W-L.margin+14,L.y);ctx.stroke();ctx.setLineDash([]);
+  // walls / free ends
+  ctx.fillStyle="#3a5a44";
+  if(c.ends==="fixed"){ctx.fillRect(L.margin-16,L.y-70,10,140);ctx.fillRect(L.W-L.margin+6,L.y-70,10,140);}
+  ctx.strokeStyle="#8fe388";ctx.lineWidth=2;
+  var prev=(c.ends==="fixed")?[L.margin-6,L.y]:null;
+  L.pos.forEach(function(p){
+    if(prev)spring(ctx,prev[0],prev[1],p[0],p[1]);
+    prev=p;
+  });
+  if(c.ends==="fixed")spring(ctx,prev[0],prev[1],L.W-L.margin+6,L.y);
+  // equilibrium ticks + masses
+  L.pos.forEach(function(p,i){
+    ctx.strokeStyle="rgba(163,184,168,.5)";ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(L.eq[i],L.y-46);ctx.lineTo(L.eq[i],L.y+46);ctx.stroke();
+    ctx.beginPath();ctx.arc(p[0],p[1],Math.min(17,L.step*0.3),0,7);
+    ctx.fillStyle="#ffd24d";ctx.fill();ctx.strokeStyle="#8a6d27";ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle="#0a120c";ctx.font="bold 12px system-ui";ctx.textAlign="center";
+    ctx.fillText(String(i+1),p[0],p[1]+4);
+  });
+  ctx.textAlign="left";ctx.fillStyle="#a3b8a8";ctx.font="14px system-ui";
+  ctx.fillText(c.ends==="fixed"?"兩端固定":"兩端自由",14,24);
+}
+function drawPend(){
+  if(!ctxP)return;
+  var p=state.pend,W=cvPend.width,H=cvPend.height,ctx=ctxP;
+  ctx.clearRect(0,0,W,H);
+  var params=pendulumWaveParams(p.count,p.cycle,p.base);
+  var Lmax=params[0].L,topY=34,pxPerM=(H-topY-46)/Lmax;
+  var margin=34,step=(W-2*margin)/Math.max(1,p.count-1);
+  ctx.strokeStyle="#3a5a44";ctx.lineWidth=5;
+  ctx.beginPath();ctx.moveTo(10,topY);ctx.lineTo(W-10,topY);ctx.stroke();
+  params.forEach(function(pr,i){
+    var px=margin+step*i;
+    var th=pendulumAngle(p.ampDeg*Math.PI/180,pr.L,p.t);
+    var len=pr.L*pxPerM;
+    var bx=px+Math.sin(th)*len,by=topY+Math.cos(th)*len;
+    ctx.strokeStyle="rgba(233,242,234,.75)";ctx.lineWidth=1.6;
+    ctx.beginPath();ctx.moveTo(px,topY);ctx.lineTo(bx,by);ctx.stroke();
+    ctx.beginPath();ctx.arc(bx,by,9,0,7);
+    ctx.fillStyle="hsl("+Math.round(360*i/p.count)+",75%,62%)";ctx.fill();
+    ctx.strokeStyle="rgba(0,0,0,.4)";ctx.stroke();
+  });
+}
+function fmt(x,d){return x.toFixed(d===undefined?3:d);}
+function updateChainReadouts(){
+  var c=state.chain,om=modeFrequency(c.N,c.mode,c.k,c.m,c.ends);
+  document.getElementById("stFreq").textContent=fmt(om/(2*Math.PI))+" Hz";
+  document.getElementById("stPeriod").textContent=om>0?fmt(2*Math.PI/om)+" s":"∞（零模）";
+  document.getElementById("stEnergy").textContent=fmt(chainEnergy(c.sim.x,c.sim.v,c.k,c.m,c.ends))+" J";
+  document.getElementById("stT").textContent=fmt(c.sim.t,1)+" s";
+  var energies=modalEnergies(c.sim.x,c.sim.v,c.k,c.m,c.ends);
+  var tot=energies.reduce(function(s,e){return s+e;},0);
+  var html="<table><tr><th>模 j</th><th>ω (rad/s)</th><th>f (Hz)</th><th>T (s)</th><th>能量占比</th></tr>";
+  for(var j=1;j<=c.N;j++){
+    var o=modeFrequency(c.N,j,c.k,c.m,c.ends);
+    html+="<tr"+(j===c.mode?' class="sel"':"")+"><td>"+j+"</td><td>"+fmt(o)+"</td><td>"+
+      fmt(o/(2*Math.PI))+"</td><td>"+(o>0?fmt(2*Math.PI/o):"∞")+"</td><td>"+
+      (tot>1e-12?fmt(100*energies[j-1]/tot,1)+"%":"—")+"</td></tr>";
+  }
+  document.getElementById("modeTable").innerHTML=html+"</table>";
+}
+function updatePendReadouts(){
+  var p=state.pend,params=pendulumWaveParams(p.count,p.cycle,p.base);
+  document.getElementById("stLmax").textContent=fmt(params[0].L)+" m";
+  document.getElementById("stLmin").textContent=fmt(params[params.length-1].L)+" m";
+  document.getElementById("stPendT").textContent=fmt(p.t,1)+" s";
+  document.getElementById("stSync").textContent=fmt(p.cycle-(p.t%p.cycle),1)+" s";
+}
+
+/* ---------- controls ---------- */
+function setTab(tab){
+  state.tab=tab;
+  document.getElementById("panelChain").hidden=tab!=="chain";
+  document.getElementById("panelPend").hidden=tab!=="pend";
+  document.getElementById("tabChain").classList.toggle("on",tab==="chain");
+  document.getElementById("tabPend").classList.toggle("on",tab==="pend");
+  if(tab==="chain"){updateChainReadouts();drawChain();}
+  else{updatePendReadouts();drawPend();}
+}
+document.getElementById("tabChain").addEventListener("click",function(){setTab("chain");});
+document.getElementById("tabPend").addEventListener("click",function(){setTab("pend");});
+var btnPlay=document.getElementById("btnPlay");
+btnPlay.addEventListener("click",function(){
+  state.playing=!state.playing;
+  btnPlay.textContent=state.playing?"⏸ 暫停":"▶ 播放";
+});
+document.getElementById("btnExcite").addEventListener("click",function(){resetChain("mode");});
+document.getElementById("btnPluck").addEventListener("click",function(){resetChain("pluck");});
+document.getElementById("btnRandom").addEventListener("click",function(){resetChain("random");});
+document.getElementById("btnZero").addEventListener("click",function(){resetChain("zero");});
+document.getElementById("btnPendReset").addEventListener("click",function(){
+  state.pend.t=0;updatePendReadouts();drawPend();
+});
+function bindRange(id,out,fn,dec){
+  var el=document.getElementById(id);
+  el.addEventListener("input",function(){
+    document.getElementById(out).textContent=Number(el.value).toFixed(dec||0);
+    fn(Number(el.value));
+  });
+}
+bindRange("rngN","outN",function(v){
+  state.chain.N=v;
+  var rm=document.getElementById("rngMode");rm.max=v;
+  if(state.chain.mode>v){state.chain.mode=v;rm.value=v;
+    document.getElementById("outMode").textContent=v;}
+  resetChain("mode");
+});
+bindRange("rngK","outK",function(v){state.chain.k=v;updateChainReadouts();});
+bindRange("rngMode","outMode",function(v){state.chain.mode=v;resetChain("mode");});
+bindRange("rngDamp","outDamp",function(v){state.chain.gamma=v;},2);
+document.getElementById("selEnds").addEventListener("change",function(e){
+  state.chain.ends=e.target.value;resetChain("mode");
+});
+bindRange("rngPendN","outPendN",function(v){state.pend.count=v;updatePendReadouts();drawPend();});
+bindRange("rngCycle","outCycle",function(v){state.pend.cycle=v;state.pend.t=0;updatePendReadouts();drawPend();});
+bindRange("rngBase","outBase",function(v){state.pend.base=v;state.pend.t=0;updatePendReadouts();drawPend();});
+bindRange("rngAmp","outAmp",function(v){state.pend.ampDeg=v;drawPend();});
+if(cvChain&&cvChain.addEventListener){
+  cvChain.addEventListener("pointerdown",function(e){
+    var r=cvChain.getBoundingClientRect();
+    var px=(e.clientX-r.left)*(cvChain.width/r.width);
+    var L=chainLayout(),best=0,bd=1e18;
+    L.eq.forEach(function(ex,i){var d=Math.abs(ex-px);if(d<bd){bd=d;best=i;}});
+    var c=state.chain;
+    c.sim={x:new Array(c.N).fill(0),v:new Array(c.N).fill(0),t:0};
+    c.sim.x[best]=Math.max(-1,Math.min(1,(px-L.eq[best])/L.scale))||AMP;
+    updateChainReadouts();drawChain();
+  });
+}
+var lastTs=null,readTick=0;
+function frame(ts){
+  if(lastTs===null)lastTs=ts;
+  var dtReal=Math.min(0.05,(ts-lastTs)/1000);lastTs=ts;
+  if(state.playing){
+    if(state.tab==="chain"){advanceChain(dtReal);drawChain();
+      if(++readTick%6===0)updateChainReadouts();}
+    else{state.pend.t+=dtReal;drawPend();updatePendReadouts();}
+  }
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+}
+resetChain("mode");updatePendReadouts();drawPend();
+if((ctxC||ctxP)&&typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+
+window.__app={G:G,modeFrequency:modeFrequency,modeShape:modeShape,allModes:allModes,
+  modeBasis:modeBasis,decompose:decompose,reconstruct:reconstruct,
+  modalEnergies:modalEnergies,chainAccel:chainAccel,stepChain:stepChain,
+  chainEnergy:chainEnergy,exciteMode:exciteMode,pendulumPeriod:pendulumPeriod,
+  pendulumLength:pendulumLength,pendulumWaveParams:pendulumWaveParams,
+  pendulumAngle:pendulumAngle,state:state,resetChain:resetChain,
+  advanceChain:advanceChain,setTab:setTab};
+</script>
+</body>
+</html>
